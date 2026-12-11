@@ -26,6 +26,20 @@ openclaw skills install git:bouvens/openclaw-pharmacy
 
 Проверка: `scripts/pharmacy.cjs add --name "Тест" --expiry 12/30`, затем `scripts/pharmacy.cjs find --name "Тест"` и `scripts/pharmacy.cjs delete --id <id>`.
 
+## Еженедельная проверка сроков
+
+Навык сам ничего не присылает: отчёт о просроченном и истекающем даёт задание по расписанию. Пример — по субботам в 9:00, ответ уходит в Telegram-чат:
+
+```
+openclaw cron add --name pharmacy-expiry-check \
+  --cron "0 9 * * 6" --tz Europe/Moscow \
+  --message "Проверь сроки в домашней аптечке по навыку pharmacy, сценарий «Проверка сроков». Если проблемных нет, так и напиши." \
+  --tools exec,read --timeout-seconds 900 \
+  --announce --channel telegram --to <chat id> --best-effort-deliver
+```
+
+Чтобы о сбоях задания узнавать раньше следующей недели: `openclaw cron edit <id> --failure-alert --failure-alert-after 2 --failure-alert-channel telegram --failure-alert-to <chat id>`.
+
 ## Чего навык не делает
 
 Не назначает лечение, не меняет дозировки и не отменяет назначенное. Замену дозировки или формы он только предлагает обсудить с врачом или фармацевтом, а пометку «эффективность не доказана» ставит лишь со ссылкой на источник.
