@@ -1,12 +1,10 @@
-# openclaw-pharmacy
-
-An [OpenClaw](https://docs.openclaw.ai) skill that keeps a home medicine cabinet in a Google Sheet. The agent reads medicine packages from photos, answers "do we have X" and "what do we have for Y", tracks expiry dates, and turns a photo of a doctor's prescription into three lists: already at home, to buy, and efficacy not proven (only with a cited source). Expired or used-up matches are still shown, with a note why they don't count. The skill and its replies are in Russian.
+# Домашняя аптечка — навык для OpenClaw
 
 ```
 openclaw skills install git:bouvens/openclaw-pharmacy
 ```
 
-# Домашняя аптечка — навык для OpenClaw
+Описание и готовый текст для установки агентом — [developr.ru/poleznoe/aptechka](https://developr.ru/poleznoe/aptechka/).
 
 Агент ведёт домашнюю аптечку в Google-таблице: распознаёт лекарство по фото упаковки, отвечает «есть ли у нас …» и «что есть от …», следит за сроками, а по фото назначения врача говорит, что уже есть дома, что купить и у чего эффективность не доказана. Просроченное и закончившееся не прячется: агент называет его с оговоркой, почему оно не считается. Навык — идея для доработки под себя, а не готовый продукт.
 
@@ -47,3 +45,7 @@ openclaw cron add --name pharmacy-expiry-check \
 ## Лицензия
 
 MIT
+
+## In English
+
+An [OpenClaw](https://docs.openclaw.ai) skill that keeps a home medicine cabinet in a Google Sheet. The agent reads medicine packages from photos, answers "do we have X" and "what do we have for Y", tracks expiry dates, and turns a photo of a doctor's prescription into three lists: already at home, to buy, and efficacy not proven (only with a cited source). Expired or used-up matches are still shown, with a note why they don't count. The skill and its replies are in Russian; setup steps are above.
