@@ -15,7 +15,6 @@ const COLUMNS = [
   { field: 'expiry', title: 'Срок годности', width: 115, date: true },
   { field: 'qty', title: 'Количество', width: 180 },
   { field: 'added', title: 'Добавлено', width: 100, date: true, muted: true },
-  { field: 'deleted', title: 'Удалено', width: 100, date: true, muted: true },
   { field: 'id', title: 'ID', width: 70, muted: true },
 ];
 const FIELDS = COLUMNS.map((c) => c.field);
@@ -24,7 +23,8 @@ const col = (field) => String.fromCharCode(65 + FIELDS.indexOf(field));
 const LAST_COL = col('id');
 const STATUS_COL = String.fromCharCode(66 + FIELDS.indexOf('id'));
 const EXPIRING_DAYS = 30;
-const STATUS = { out: 'нет в наличии', expired: 'просрочено', expiring: 'истекает', ok: 'в наличии', deleted: 'удалено' };
+const STATUS = { out: 'нет в наличии', expired: 'просрочено', expiring: 'истекает', ok: 'в наличии' };
+const LEGACY_DELETED_TITLE = 'Удалено';
 
 function fail(msg) { console.log('ERR ' + msg); process.exit(1); }
 
@@ -164,11 +164,33 @@ function fields(a) {
   return out;
 }
 
-async function byId(id, deleted) {
+async function byId(id) {
   const r = (await readRows()).find((x) => x.id === id);
   if (!r) fail(`id ${id} not found`);
-  if (!!r.deleted !== deleted) fail(`id ${id} is ${r.deleted ? 'deleted (restore first)' : 'not deleted'}`);
   return r;
+}
+
+async function tabSheetId() {
+  const meta = await api('?fields=sheets.properties');
+  const sheet = meta.sheets.find((s) => s.properties.title === TAB);
+  if (!sheet) fail(`no tab "${TAB}" in the spreadsheet; create or rename one`);
+  return sheet.properties.sheetId;
+}
+
+const deleteRows = (sheetId, rows) => [...rows].sort((x, y) => y - x)
+  .map((row) => ({ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }));
+
+async function dropLegacyDeletedColumn(sheetId) {
+  const [header = [], ...data] = (await api(`/values/${range('A1:Z')}`)).values || [];
+  const c = header.indexOf(LEGACY_DELETED_TITLE);
+  if (c < 0) return;
+  const marked = data.flatMap((v, i) => (String(v[c] ?? '').trim() ? [i + 2] : []));
+  const requests = [
+    ...deleteRows(sheetId, marked),
+    { deleteDimension: { range: { sheetId, dimension: 'COLUMNS', startIndex: c, endIndex: c + 1 } } },
+  ];
+  await api(':batchUpdate', { method: 'POST', body: { requests } });
+  console.log(`OK dropped column "${LEGACY_DELETED_TITLE}" and ${marked.length} rows marked in it`);
 }
 
 async function write(r) {
@@ -177,14 +199,13 @@ async function write(r) {
 }
 
 function statusFormula(locale) {
-  const [e, q, d, n] = [col('expiry'), col('qty'), col('deleted'), col('name')];
+  const [e, q, n] = [col('expiry'), col('qty'), col('name')];
   const date = `IF(ISNUMBER(${e}2:${e}), ${e}2:${e}, IFERROR(DATEVALUE(${e}2:${e})))`;
   const formula = `={"Статус"; ARRAYFORMULA(IF(${n}2:${n} = "", ,
-    IF(${d}2:${d} <> "", "${STATUS.deleted}",
     IF((${q}2:${q} = "") + REGEXMATCH(${q}2:${q} & "", "^0(\\D|$)"), "${STATUS.out}",
     IF(${e}2:${e} = "", "${STATUS.ok}",
     IF(${date} < TODAY(), "${STATUS.expired}",
-    IF(${date} < TODAY() + ${EXPIRING_DAYS}, "${STATUS.expiring}", "${STATUS.ok}")))))))}`.replace(/\n\s*/g, ' ');
+    IF(${date} < TODAY() + ${EXPIRING_DAYS}, "${STATUS.expiring}", "${STATUS.ok}"))))))}`.replace(/\n\s*/g, ' ');
   const decimalComma = new Intl.NumberFormat(locale.replace('_', '-')).format(1.5).includes(',');
   return decimalComma ? formula.replace(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/g, ';') : formula;
 }
@@ -198,10 +219,10 @@ const STATUS_STYLE = [
   [STATUS.expired, { backgroundColor: rgb('#f8d7d4'), textFormat: { foregroundColor: rgb('#8c1d18') } }],
   [STATUS.expiring, { backgroundColor: rgb('#fdefc8'), textFormat: { foregroundColor: rgb('#7a5300') } }],
   [STATUS.out, { textFormat: { foregroundColor: rgb('#9aa0a6') } }],
-  [STATUS.deleted, { textFormat: { foregroundColor: rgb('#bdc1c6'), strikethrough: true } }],
 ];
 
 async function init() {
+  await dropLegacyDeletedColumn(await tabSheetId());
   const meta = await api('?fields=properties.locale,sheets(properties,conditionalFormats,bandedRanges)');
   const sheet = meta.sheets.find((s) => s.properties.title === TAB);
   if (!sheet) fail(`no tab "${TAB}" in the spreadsheet; create or rename one`);
@@ -255,7 +276,7 @@ const commands = {
     const rec = fields(a);
     if (!rec.name) fail('add: --name required');
     const rows = await readRows();
-    const hit = rec.expiry && rows.find((r) => !r.deleted && norm(r.name) === norm(rec.name) && r.expiry === rec.expiry);
+    const hit = rec.expiry && rows.find((r) => norm(r.name) === norm(rec.name) && r.expiry === rec.expiry);
     if (hit) fail(`duplicate: "${rec.name}" срок ${rec.expiry} уже есть (id=${hit.id} qty="${hit.qty}") — update для +1, или это дубль`);
     const id = newId(new Set(rows.map((r) => r.id)));
     const full = { qty: '1 упаковка', ...rec, id, added: today() };
@@ -267,17 +288,14 @@ const commands = {
     if (!a.id) fail('update: --id required');
     const changes = fields(a);
     if (Object.keys(changes).length === 0) fail('update: nothing to change');
-    await write({ ...(await byId(a.id, false)), ...changes });
+    await write({ ...(await byId(a.id)), ...changes });
   },
   async delete(a) {
     check(a, ['id']);
     if (!a.id) fail('delete: --id required');
-    await write({ ...(await byId(a.id, false)), deleted: today() });
-  },
-  async restore(a) {
-    check(a, ['id']);
-    if (!a.id) fail('restore: --id required');
-    await write({ ...(await byId(a.id, true)), deleted: '' });
+    const r = await byId(a.id);
+    await api(':batchUpdate', { method: 'POST', body: { requests: deleteRows(await tabSheetId(), [r.row]) } });
+    console.log('OK id=' + r.id);
   },
   async find(a) {
     check(a, ['name', 'text', 'ingredient', 'dose', 'before', 'in-stock', 'all']);
@@ -285,15 +303,14 @@ const commands = {
     if (!a.name && !a.text && !a.ingredient && !a.before && !('all' in a)) fail('find: --name, --text, --ingredient, --before or --all required');
     const before = a.before && dateArg(a.before);
     const inStock = 'in-stock' in a;
-    const rows = (await readRows()).filter((r) => !r.deleted
-      && (!a.name || norm(r.name).includes(norm(a.name)))
+    const rows = (await readRows()).filter((r) => (!a.name || norm(r.name).includes(norm(a.name)))
       && (!a.text || [r.name, r.ingredient, r.purpose].some((v) => norm(v).includes(norm(a.text))))
       && (!a.ingredient || matchesIngredient(r, a.ingredient))
       && (!before || (r.expiry && r.expiry < before))
       && (!inStock || [STATUS.ok, STATUS.expiring].includes(status(r))));
     rows.sort((x, y) => (x.expiry || '9999').localeCompare(y.expiry || '9999'));
     for (const r of rows) {
-      const out = { ...Object.fromEntries(FIELDS.filter((f) => !['added', 'deleted'].includes(f)).map((f) => [f, r[f]])), status: status(r) };
+      const out = { ...Object.fromEntries(FIELDS.filter((f) => f !== 'added').map((f) => [f, r[f]])), status: status(r) };
       if (a.dose) out.same_dose = sameDose(r, a.dose);
       console.log(JSON.stringify(out));
     }

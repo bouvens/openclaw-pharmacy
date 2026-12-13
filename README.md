@@ -20,7 +20,7 @@ openclaw skills install git:bouvens/openclaw-pharmacy
 3. OAuth-клиент Google (тип Desktop) со scope `https://www.googleapis.com/auth/spreadsheets` и refresh-токен к аккаунту, у которого есть права редактора на таблицу. В каталог из `GDOCS_CREDS_DIR` (по умолчанию `/etc/gdocs`) положить `client_secret.json` (как скачан из Google Cloud Console) и `token.json` с полем `refresh_token`.
 4. Создать таблицу, назвать лист `Аптечка` (или задать имя в `PHARMACY_TAB`), открыть доступ этому аккаунту.
 5. Задать окружение агента: `PHARMACY_SHEET_ID=<ID из ссылки на таблицу>`.
-6. `scripts/pharmacy.cjs init` — заголовки, ширина столбцов, фильтр, вычисляемый столбец «Статус» и цвет строк (просрочено, истекает, нет в наличии). Повторный запуск безопасен.
+6. `scripts/pharmacy.cjs init` — заголовки, ширина столбцов, фильтр, вычисляемый столбец «Статус» и цвет строк (просрочено, истекает, нет в наличии). Повторный запуск безопасен. После обновления навыка запусти `init` ещё раз: в таблице первых версий он удаляет столбец «Удалено» вместе со строками, помеченными в нём.
 
 Проверка: `scripts/pharmacy.cjs add --name "Тест" --expiry 12/30`, затем `scripts/pharmacy.cjs find --name "Тест"` и `scripts/pharmacy.cjs delete --id <id>`.
 
